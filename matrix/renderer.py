@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from config import device
 from state import StateStore
+from display_selection import select_display
 from matrix.matrix_output import MatrixOutput
 from matrix.ctx import RenderContext
 from matrix.scene_builder import (
@@ -16,6 +17,7 @@ from matrix.scene_builder import (
     make_bread_alert_presentation,
     make_snake_alert_presentation,
     make_time_reminder_presentation,
+    make_bus_takeover_presentation,
 )
 from matrix.tetris_scene import render_tetris
 
@@ -39,7 +41,7 @@ class Renderer:
         self._latest_png: bytes = b""
 
         self._last_scroll_key: tuple[str, str, bool, int] = ("", "", False, 0)
-        self._scroll_started_at: float = time.time()
+        self._scroll_started_at: float = time.monotonic()
 
     def get_preview_png(self) -> bytes:
         with self._lock:
@@ -56,8 +58,9 @@ class Renderer:
 
     def tick(self) -> None:
         st = self.store.get()
+        selection = select_display(st)
 
-        if getattr(st, "power_on", True) is False:
+        if selection.kind == "off":
             self.out.blackout()
             self._clear()
             self._save_preview()
@@ -67,9 +70,9 @@ class Renderer:
         # Tetris mode — takes full control, nothing else runs
         # ------------------------------------------------------------------
         tetris_game = getattr(st, "tetris_game", None)
-        if tetris_game is not None:
+        if selection.kind == "tetris":
             self._clear()
-            now = time.time()
+            now = time.monotonic()
             ctx = RenderContext(
                 img=self.img,
                 draw=self.draw,
@@ -92,22 +95,22 @@ class Renderer:
         engine_demo_idx = int(getattr(st, "engine_demo_idx", 0) or 0)
         alert = engine_demo
 
-        presentation = getattr(st, "override_presentation", None)
-
-        if presentation is None:
-            if getattr(st, "snake_alert", False):
-                presentation = make_snake_alert_presentation()
-            elif getattr(st, "bread_alert", False):
-                presentation = make_bread_alert_presentation()
-            elif getattr(st, "time_reminder", False) or mode == "time_reminder":
-                reminder_text = getattr(device, "TIME_REMINDER_TEXT", "TURN IN YOUR TIME")
-                presentation = make_time_reminder_presentation(reminder_text)
+        presentation = None
+        if selection.kind == "bus_takeover":
+            presentation = make_bus_takeover_presentation(st.bus.display_text)
+        elif selection.kind == "snake_alert":
+            presentation = make_snake_alert_presentation()
+        elif selection.kind == "bread_alert":
+            presentation = make_bread_alert_presentation()
+        elif selection.kind == "time_reminder":
+            reminder_text = getattr(device, "TIME_REMINDER_TEXT", "TURN IN YOUR TIME")
+            presentation = make_time_reminder_presentation(reminder_text)
 
         scroll_mode = presentation.mode if presentation else mode
         scroll_text = presentation.display_text if presentation else display_text
         scroll_alert = alert or (presentation is not None)
 
-        now = time.time()
+        now = time.monotonic()
         key = (scroll_mode, scroll_text, scroll_alert, engine_demo_idx)
         if key != self._last_scroll_key:
             self._last_scroll_key = key

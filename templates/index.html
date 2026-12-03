@@ -219,6 +219,7 @@ async function refresh() {
   document.getElementById('preview').src = '/preview.png?t=' + Date.now();
   document.getElementById('meta').textContent =
     'mode=' + s.current_mode +
+    ' | display=' + s.display.kind + ' (' + s.display.reason + ')' +
     ' | mode_duration=' + s.current_mode_duration_s + 's' +
     ' | clock=' + s.time_text +
     ' | updated=' + new Date(s._server_time_unix*1000).toLocaleTimeString()

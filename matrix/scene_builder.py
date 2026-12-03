@@ -423,7 +423,7 @@ def build_scene(
             DrawUnit(
                 vp=vp_outer,
                 prim=FramePrimitive(color=frame_color, thickness=1),
-                effects=[Dash(dash_len=3, gap_len=2, speed_px_s=15.0), blink_effect],
+                effects=[Dash(dash_len=3, gap_len=2, speed_px_s=15.0)],
             ),
             DrawUnit(
                 vp=vp_inner,

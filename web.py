@@ -7,6 +7,7 @@ from flask import Flask, jsonify, Response, request, send_file, render_template
 from state import StateStore
 from layout import compute_scroll_plan
 from control import Control
+from display_selection import select_display
 from matrix.tetris import TetrisGame
 
 
@@ -20,8 +21,10 @@ def create_app(store: StateStore, ctl: Control, preview_png_provider=None) -> Fl
     @app.get("/api/state")
     def api_state():
         st = store.get()
-        d = store.as_dict()
+        d = store.as_dict(st)
         d["_server_time_unix"] = time.time()
+        selection = select_display(st)
+        d["display"] = {"kind": selection.kind, "reason": selection.reason}
 
         for mode in ("weather", "bus", "excuse", "message"):
             snap = getattr(st, mode, None)

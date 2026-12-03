@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Iterable
 
 from PIL import Image, ImageDraw, ImageFont
@@ -18,6 +19,17 @@ def _bbox(font: ImageFont.FreeTypeFont, s: str) -> tuple[int, int, int, int]:
 def _size(font: ImageFont.FreeTypeFont, s: str) -> tuple[int, int]:
     l, t, r, b = _bbox(font, s)
     return (r - l, b - t)
+
+
+@lru_cache(maxsize=128)
+def _text_pixels(font: ImageFont.FreeTypeFont, text: str) -> tuple[tuple[int, int], ...]:
+    w, h = _size(font, text)
+    if w <= 0 or h <= 0:
+        return ()
+    mask = Image.new("1", (w, h), 0)
+    ImageDraw.Draw(mask).text((0, 0), text, font=font, fill=1)
+    pixels = mask.load()
+    return tuple((x, y) for y in range(h) for x in range(w) if pixels[x, y])
 
 
 @dataclass
@@ -59,22 +71,10 @@ class TextPrimitive:
     def _raster(self, x: int, y: int) -> list[Sample]:
         if not self.text:
             return []
-
-        w, h = _size(self.font, self.text)
-        if w <= 0 or h <= 0:
-            return []
-
-        mask = Image.new("1", (w, h), 0)
-        md = ImageDraw.Draw(mask)
-        md.text((0, 0), self.text, font=self.font, fill=1)
-
-        out: list[Sample] = []
-        px = mask.load()
-        for yy in range(h):
-            for xx in range(w):
-                if px[xx, yy]:
-                    out.append(Sample(x=x + xx, y=y + yy, color=self.color))
-        return out
+        return [
+            Sample(x=x + xx, y=y + yy, color=self.color)
+            for xx, yy in _text_pixels(self.font, self.text)
+        ]
 
     def samples(self, ctx: RenderContext, vp: Viewport) -> Iterable[Sample]:
         if not self.text or vp.w <= 0 or vp.h <= 0:

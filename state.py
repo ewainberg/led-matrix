@@ -42,6 +42,8 @@ class State:
     tetris_game: Optional[Any] = None  # Optional[TetrisGame]
     time_reminder: bool = False
     time_reminder_changed_at: float = 0.0
+    bus_takeover: bool = False
+    scheduled_time_reminder: bool = False
 
 
 def snap_ok(display_text: str, raw: Any) -> ModeSnapshot:
@@ -99,12 +101,15 @@ class StateStore:
 
     def update(self, **kwargs) -> None:
         with self._lock:
+            unknown = kwargs.keys() - self._state.__dataclass_fields__.keys()
+            if unknown:
+                raise AttributeError(f"Unknown state fields: {', '.join(sorted(unknown))}")
             for k, v in kwargs.items():
                 setattr(self._state, k, v)
 
-    def as_dict(self) -> dict:
+    def as_dict(self, st: State | None = None) -> dict:
         # Replace tetris_game with None before serialising — it's a live
         # object with a threading.Lock that can't be deep-copied or JSON'd.
-        st = self.get()
+        st = st or self.get()
         safe = replace(st, tetris_game=None)
         return asdict(safe)
