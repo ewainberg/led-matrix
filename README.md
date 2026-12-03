@@ -53,3 +53,27 @@ sudo /home/user/led-matrix/venv/bin/python /home/user/led-matrix/app.py
 ```
 
 Replace `/home/user/led-matrix` with the correct path to your project.
+
+## Display priority and reminders
+
+The display selects one presentation at a time, in this order: power off,
+Tetris, imminent bus, scheduled Thursday reminder, snake alert, bread alert,
+manual reminder, and normal rotation. The dashboard and `/api/state` report
+the selected display and the reason it was selected.
+
+On Thursday, outside quiet hours, the reminder runs for 12 seconds after every
+completed normal rotation (weather, bus, excuse, message). Counting
+restarts on a new day, after quiet hours, and on application restart. Paused or
+forced rotation and time spent in other presentations do not count as normal
+rotation. Higher-priority displays can interrupt or suppress the reminder;
+missed reminders are not replayed. The debug controls can display it manually
+on other days.
+
+Fetches run separately from display scheduling so slow APIs do not stop
+rotation, quiet-hour checks, or reminder checks.
+
+Run the display tests after installing dependencies and configuring the device:
+
+```bash
+python -m unittest discover -s tests
+```

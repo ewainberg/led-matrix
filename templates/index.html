@@ -48,6 +48,9 @@
     <button id="snakeAlertOn">Snake On</button>
     <button id="snakeAlertOff">Snake Off</button>
 
+    <button id="timeReminderOn">Time Alert On</button>
+    <button id="timeReminderOff">Time Alert Off</button>
+
     <span class="status">Mode:</span>
     <select id="modeSel">
       <option value="">(auto)</option>
@@ -55,6 +58,7 @@
       <option value="bus">bus</option>
       <option value="excuse">excuse</option>
       <option value="message">message</option>
+      <option value="time_reminder">time_reminder</option>
     </select>
     <button id="applyMode">Apply</button>
     <button id="clearMode">Clear</button>
@@ -156,6 +160,13 @@ async function wireControls() {
     try { await postJson('/api/snake_alert', {on:false}); await refresh(); } catch(e){ alert(e.message); }
   };
 
+  document.getElementById('timeReminderOn').onclick = async () => {
+    try { await postJson('/api/time_reminder', {on:true}); await refresh(); } catch(e){ alert(e.message); }
+  };
+  document.getElementById('timeReminderOff').onclick = async () => {
+    try { await postJson('/api/time_reminder', {on:false}); await refresh(); } catch(e){ alert(e.message); }
+  };
+
   document.getElementById('pwrOn').onclick = async () => {
     try { await postJson('/api/power', {on:true}); await refresh(); } catch(e){ alert(e.message); }
   };
@@ -208,6 +219,7 @@ async function refresh() {
   document.getElementById('preview').src = '/preview.png?t=' + Date.now();
   document.getElementById('meta').textContent =
     'mode=' + s.current_mode +
+    ' | display=' + s.display.kind + ' (' + s.display.reason + ')' +
     ' | mode_duration=' + s.current_mode_duration_s + 's' +
     ' | clock=' + s.time_text +
     ' | updated=' + new Date(s._server_time_unix*1000).toLocaleTimeString()

@@ -4,6 +4,7 @@ import os
 import re
 import time
 import threading
+from datetime import datetime
 
 import config.secrets as secrets
 import config.device as device
@@ -15,7 +16,8 @@ from layout import compute_mode_duration_s
 from web import create_app
 from control import Control
 from matrix.renderer import Renderer
-from matrix.scene_builder import make_bus_takeover_presentation
+from reminder_schedule import CycleReminder
+from display_selection import select_display
 
 
 MODE_ORDER = ["weather", "bus", "excuse", "message"]
@@ -53,11 +55,12 @@ def main() -> None:
     def render_loop() -> None:
         dt = 1.0 / float(device.RENDER_FPS)
         while True:
+            started = time.monotonic()
             try:
                 renderer.tick()
             except Exception as e:
                 store.update(last_error=f"render: {type(e).__name__}: {e}")
-            time.sleep(dt)
+            time.sleep(max(0.0, dt - (time.monotonic() - started)))
 
     threading.Thread(target=render_loop, daemon=True).start()
 
@@ -71,13 +74,18 @@ def main() -> None:
     )
 
     current_mode = "weather"
-    mode_started_at = time.time()
-    last_fetch_at = 0.0
+    mode_started_at = time.monotonic()
+    reminder = CycleReminder(
+        cycles=getattr(device, "TIME_REMINDER_INTERVAL_CYCLES", 1),
+        duration_s=getattr(device, "TIME_REMINDER_DURATION_S", 12),
+    )
 
     def get_display_text_for_mode(mode: str) -> str:
+        if mode == "time_reminder":
+            return getattr(device, "TIME_REMINDER_TEXT", "TURN IN YOUR TIME")
         st = store.get()
         snap = getattr(st, mode, None)
-        if snap is None:
+        if snap is None or not hasattr(snap, "display_text"):
             return ""
         return snap.display_text or ""
 
@@ -91,20 +99,32 @@ def main() -> None:
 
     ctl = Control()
 
+    def fetch_loop() -> None:
+        last_fetch_at = float("-inf")
+        while True:
+            now = time.monotonic()
+            if ctl.consume_refresh() or now - last_fetch_at >= device.FETCH_INTERVAL_S:
+                try:
+                    do_fetch_all()
+                except Exception as e:
+                    store.update(last_error=f"fetch: {type(e).__name__}: {e}")
+                last_fetch_at = time.monotonic()
+            time.sleep(0.25)
+
+    threading.Thread(target=fetch_loop, daemon=True).start()
+
     def background_loop() -> None:
-        nonlocal current_mode, mode_started_at, last_fetch_at
+        nonlocal current_mode, mode_started_at
         while True:
             try:
-                now = time.time()
+                now = time.monotonic()
 
                 # ----------------------------------------------------------
-                # Tetris mode — skip all normal display logic while active
+                # Tick Tetris without suspending scheduling or quiet hours.
                 # ----------------------------------------------------------
                 tetris_game = getattr(store.get(), "tetris_game", None)
                 if tetris_game is not None:
                     tetris_game.tick()
-                    time.sleep(0.25)
-                    continue
                 # ----------------------------------------------------------
 
                 store.update(time_text=clock_text())
@@ -120,14 +140,6 @@ def main() -> None:
                     store.update(power_on=(not quiet_active))
                     st = store.get()
 
-                if ctl.consume_refresh():
-                    do_fetch_all()
-                    last_fetch_at = now
-
-                if now - last_fetch_at >= device.FETCH_INTERVAL_S:
-                    do_fetch_all()
-                    last_fetch_at = now
-
                 st = store.get()
                 active_mode = st.forced_mode or current_mode
 
@@ -136,12 +148,20 @@ def main() -> None:
                 bus_text = get_display_text_for_mode("bus")
                 bus_eta_min = parse_bus_eta_minutes(bus_text)
 
-                if bus_eta_min is not None and bus_eta_min <= BUS_INTERRUPT_THRESHOLD_MIN:
-                    store.update(
-                        override_presentation=make_bus_takeover_presentation(bus_text)
-                    )
-                else:
-                    store.update(override_presentation=None)
+                wall_now = datetime.now()
+                eligible = (
+                    getattr(device, "TIME_REMINDER_ENABLED", True)
+                    and wall_now.weekday() == getattr(device, "TIME_REMINDER_DAY", 3)
+                    and not quiet_active
+                )
+                time_reminder_active = reminder.update(
+                    day=wall_now.date(), eligible=eligible, now=now,
+                )
+
+                store.update(
+                    bus_takeover=bus_eta_min is not None and bus_eta_min <= BUS_INTERRUPT_THRESHOLD_MIN,
+                    scheduled_time_reminder=time_reminder_active,
+                )
 
                 base_s = int(device.BASE_MODE_DURATIONS_S.get(active_mode, 10))
                 dur_s = compute_mode_duration_s(
@@ -153,13 +173,18 @@ def main() -> None:
 
                 store.update(current_mode=active_mode, current_mode_duration_s=dur_s)
 
-                if not st.rotation_paused:
-                    if now - mode_started_at >= dur_s:
-                        if st.forced_mode:
-                            mode_started_at = now
-                        else:
-                            current_mode = next_mode(current_mode)
-                            mode_started_at = now
+                st = store.get()
+                if st.rotation_paused or st.forced_mode or select_display(st).kind != "normal":
+                    mode_started_at = now
+                elif now - mode_started_at >= dur_s:
+                    previous_mode = current_mode
+                    current_mode = next_mode(current_mode)
+                    mode_started_at = now
+                    if previous_mode == MODE_ORDER[-1]:
+                        active = reminder.update(
+                            day=wall_now.date(), eligible=eligible, now=now, completed=True,
+                        )
+                        store.update(scheduled_time_reminder=active)
 
             except Exception as e:
                 store.update(last_error=f"loop: {type(e).__name__}: {e}")
