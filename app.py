@@ -5,6 +5,7 @@ import re
 import time
 import threading
 from datetime import datetime
+from pathlib import Path
 
 import config.secrets as secrets
 import config.device as device
@@ -18,9 +19,11 @@ from control import Control
 from matrix.renderer import Renderer
 from reminder_schedule import CycleReminder
 from display_selection import select_display
+from slack_integration import start_slack
+from countdown import countdown_text
 
 
-MODE_ORDER = ["weather", "bus", "excuse", "message"]
+MODE_ORDER = ["weather", "bus", "excuse", "message", "countdown"]
 BUS_INTERRUPT_THRESHOLD_MIN = 2
 
 
@@ -49,7 +52,9 @@ def main() -> None:
         f"?key={secrets.WEATHER_KEY}&q={device.WEATHER_LOCATION}"
     )
 
-    store = StateStore(initial_time_text=clock_text())
+    countdown_file = Path(os.environ.get("COUNTDOWN_STATE_FILE", Path(__file__).resolve().parent / "data" / "countdown.json"))
+    store = StateStore(initial_time_text=clock_text(), countdown_file=countdown_file)
+    start_slack(store)
     renderer = Renderer(store)
 
     def render_loop() -> None:
@@ -84,6 +89,8 @@ def main() -> None:
         if mode == "time_reminder":
             return getattr(device, "TIME_REMINDER_TEXT", "TURN IN YOUR TIME")
         st = store.get()
+        if mode == "countdown":
+            return countdown_text(st.countdown_target_unix, time.time())
         snap = getattr(st, mode, None)
         if snap is None or not hasattr(snap, "display_text"):
             return ""
@@ -118,6 +125,7 @@ def main() -> None:
         while True:
             try:
                 now = time.monotonic()
+                store.expire_alerts(time.time())
 
                 # ----------------------------------------------------------
                 # Tick Tetris without suspending scheduling or quiet hours.
@@ -170,6 +178,8 @@ def main() -> None:
                     base_s=base_s,
                     empty_message_s=device.EMPTY_MESSAGE_DURATION_S,
                 )
+                if active_mode == "countdown" and st.countdown_target_unix is None and not st.forced_mode:
+                    dur_s = 0
 
                 store.update(current_mode=active_mode, current_mode_duration_s=dur_s)
 

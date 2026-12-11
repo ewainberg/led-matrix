@@ -64,6 +64,14 @@
     <button id="clearMode">Clear</button>
   </div>
 
+  <div class="controls mono">
+    <label for="countdownTarget">Countdown target:</label>
+    <input id="countdownTarget" type="datetime-local">
+    <button id="setCountdown">Set countdown</button>
+    <button id="clearCountdown">Clear countdown</button>
+    <span id="countdownStatus"></span>
+  </div>
+
   <div id="meta" class="meta mono"></div>
   <div style="margin: 10px 0;">
     <div class="mono" style="margin-bottom:6px;">Preview (rendered framebuffer)</div>
@@ -146,6 +154,14 @@ async function tetrisAction(player, action) {
 }
 
 async function wireControls() {
+  document.getElementById('setCountdown').onclick = async () => {
+    const target = document.getElementById('countdownTarget').value;
+    if (!target) { alert('Choose a date and time.'); return; }
+    try { await postJson('/api/countdown', {target}); await refresh(); } catch(e){ alert(e.message); }
+  };
+  document.getElementById('clearCountdown').onclick = async () => {
+    try { await postJson('/api/countdown', {target:null}); await refresh(); } catch(e){ alert(e.message); }
+  };
   document.getElementById('breadAlertOn').onclick = async () => {
     try { await postJson('/api/bread_alert', {on:true}); await refresh(); } catch(e){ alert(e.message); }
   };
@@ -215,6 +231,9 @@ async function wireControls() {
 async function refresh() {
   const r = await fetch('/api/state');
   const s = await r.json();
+  document.getElementById('countdownStatus').textContent = s.countdown.target
+    ? `Target: ${s.countdown.target} (${s.countdown.timezone}) | ${s.countdown.display_text}`
+    : `Not set; times use ${s.countdown.timezone}`;
 
   document.getElementById('preview').src = '/preview.png?t=' + Date.now();
   document.getElementById('meta').textContent =

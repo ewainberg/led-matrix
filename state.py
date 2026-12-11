@@ -2,6 +2,12 @@ from __future__ import annotations
 
 import time
 import threading
+import json
+import logging
+import math
+import os
+import tempfile
+from pathlib import Path
 from dataclasses import dataclass, asdict, replace, field
 from typing import Any, Optional, TYPE_CHECKING
 
@@ -44,6 +50,7 @@ class State:
     time_reminder_changed_at: float = 0.0
     bus_takeover: bool = False
     scheduled_time_reminder: bool = False
+    countdown_target_unix: Optional[float] = None
 
 
 def snap_ok(display_text: str, raw: Any) -> ModeSnapshot:
@@ -67,10 +74,11 @@ def snap_err(msg: str) -> ModeSnapshot:
 
 
 class StateStore:
-    def __init__(self, initial_time_text: str) -> None:
+    def __init__(self, initial_time_text: str, countdown_file: Path | None = None) -> None:
         now = time.time()
         empty = ModeSnapshot(False, "", None, "not fetched yet", now)
         self._lock = threading.Lock()
+        self._countdown_file = Path(countdown_file) if countdown_file is not None else None
         self._state = State(
             time_text=initial_time_text,
             current_mode="weather",
@@ -93,7 +101,42 @@ class StateStore:
             tetris_game=None,
             time_reminder=False,
             time_reminder_changed_at=0.0,
+            countdown_target_unix=self._load_countdown(),
         )
+
+    def _load_countdown(self) -> float | None:
+        if self._countdown_file is None:
+            return None
+        try:
+            with self._countdown_file.open() as f:
+                target = json.load(f)["target_unix"]
+            if target is None:
+                return None
+            if isinstance(target, bool) or not isinstance(target, (float, int)) or not math.isfinite(target):
+                raise ValueError("invalid countdown target")
+            return float(target)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, KeyError, TypeError):
+            logging.getLogger(__name__).exception("Could not load countdown state")
+            return None
+
+    def _save_countdown(self, target: float | None) -> None:
+        if self._countdown_file is None:
+            return
+        path = self._countdown_file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        name = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, prefix=".countdown-", delete=False) as f:
+                name = f.name
+                json.dump({"target_unix": target}, f, allow_nan=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(name, path)
+        finally:
+            if name and os.path.exists(name):
+                os.unlink(name)
 
     def get(self) -> State:
         with self._lock:
@@ -104,8 +147,19 @@ class StateStore:
             unknown = kwargs.keys() - self._state.__dataclass_fields__.keys()
             if unknown:
                 raise AttributeError(f"Unknown state fields: {', '.join(sorted(unknown))}")
+            if "countdown_target_unix" in kwargs:
+                self._save_countdown(kwargs["countdown_target_unix"])
             for k, v in kwargs.items():
                 setattr(self._state, k, v)
+
+    def expire_alerts(self, now: float, duration_s: float = 1800.0) -> None:
+        """Expire alerts atomically so a concurrent activation is not lost."""
+        with self._lock:
+            for name in ("bread_alert", "snake_alert"):
+                changed_at = getattr(self._state, name + "_changed_at")
+                if getattr(self._state, name) and now - changed_at >= duration_s:
+                    setattr(self._state, name, False)
+                    setattr(self._state, name + "_changed_at", now)
 
     def as_dict(self, st: State | None = None) -> dict:
         # Replace tetris_game with None before serialising — it's a live

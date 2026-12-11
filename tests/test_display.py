@@ -20,10 +20,14 @@ class DisplayTests(unittest.TestCase):
 
     def test_priority_and_status_use_same_snapshot(self):
         self.store.update(scheduled_time_reminder=True, snake_alert=True)
-        self.assertEqual(select_display(self.store.get()).kind, "time_reminder")
+        self.assertEqual(select_display(self.store.get()).kind, "snake_alert")
         client = create_app(self.store, Control()).test_client()
-        self.assertEqual(client.get("/api/state").get_json()["display"]["kind"], "time_reminder")
+        self.assertEqual(client.get("/api/state").get_json()["display"]["kind"], "snake_alert")
         self.store.update(bus_takeover=True)
+        self.assertEqual(select_display(self.store.get()).kind, "snake_alert")
+        self.store.update(snake_alert=False, bread_alert=True)
+        self.assertEqual(select_display(self.store.get()).kind, "bread_alert")
+        self.store.update(bread_alert=False)
         self.assertEqual(select_display(self.store.get()).kind, "bus_takeover")
         self.store.update(tetris_game=object())
         self.assertEqual(select_display(self.store.get()).kind, "tetris")
