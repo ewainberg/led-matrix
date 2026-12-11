@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import time
 import io
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from flask import Flask, jsonify, Response, request, send_file, render_template
 
 from state import StateStore
@@ -9,6 +11,8 @@ from layout import compute_scroll_plan
 from control import Control
 from display_selection import select_display
 from matrix.tetris import TetrisGame
+from config import device
+from countdown import countdown_text, parse_local_target
 
 
 def create_app(store: StateStore, ctl: Control, preview_png_provider=None) -> Flask:
@@ -25,6 +29,12 @@ def create_app(store: StateStore, ctl: Control, preview_png_provider=None) -> Fl
         d["_server_time_unix"] = time.time()
         selection = select_display(st)
         d["display"] = {"kind": selection.kind, "reason": selection.reason}
+        target = st.countdown_target_unix
+        d["countdown"] = {
+            "target": datetime.fromtimestamp(target, ZoneInfo(device.TZ)).isoformat(timespec="minutes") if target is not None else None,
+            "timezone": device.TZ,
+            "display_text": countdown_text(target, time.time()),
+        }
 
         for mode in ("weather", "bus", "excuse", "message"):
             snap = getattr(st, mode, None)
@@ -53,6 +63,34 @@ def create_app(store: StateStore, ctl: Control, preview_png_provider=None) -> Fl
             return jsonify({"ok": False, "error": "Expected JSON: {on: true|false}"}), 400
         store.update(power_on=on)
         return jsonify({"ok": True, "on": on})
+
+    @app.post("/api/countdown")
+    def api_countdown():
+        data = request.get_json(silent=True) or {}
+        if "target" not in data:
+            return jsonify({"ok": False, "error": "Expected target (date/time or null)"}), 400
+        target = data.get("target")
+        if target is None:
+            try:
+                store.update(countdown_target_unix=None)
+            except OSError:
+                app.logger.exception("Failed to save countdown")
+                return jsonify({"ok": False, "error": "Could not save countdown"}), 500
+            return jsonify({"ok": True, "target": None})
+        if not isinstance(target, str) or "T" not in target:
+            return jsonify({"ok": False, "error": "Expected a local date and time"}), 400
+        try:
+            timestamp = parse_local_target(target.strip(), device.TZ)
+        except (ValueError, OverflowError, OSError):
+            return jsonify({"ok": False, "error": "Invalid or ambiguous local date/time"}), 400
+        if timestamp <= time.time():
+            return jsonify({"ok": False, "error": "Choose a date and time in the future"}), 400
+        try:
+            store.update(countdown_target_unix=timestamp)
+        except OSError:
+            app.logger.exception("Failed to save countdown")
+            return jsonify({"ok": False, "error": "Could not save countdown"}), 500
+        return jsonify({"ok": True, "target": timestamp})
 
     @app.post("/api/rotation")
     def api_rotation():

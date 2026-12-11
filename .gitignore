@@ -44,6 +44,7 @@ htmlcov/
 # Runtime files
 *.pid
 *.sock
+data/countdown.json
 
 # Temp files
 *.tmp

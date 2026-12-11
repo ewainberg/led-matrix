@@ -20,6 +20,7 @@ from matrix.scene_builder import (
     make_bus_takeover_presentation,
 )
 from matrix.tetris_scene import render_tetris
+from countdown import countdown_text
 
 
 class Renderer:
@@ -59,7 +60,6 @@ class Renderer:
     def tick(self) -> None:
         st = self.store.get()
         selection = select_display(st)
-
         if selection.kind == "off":
             self.out.blackout()
             self._clear()
@@ -90,6 +90,8 @@ class Renderer:
         time_text = st.time_text or ""
         snap = getattr(st, mode, None)
         display_text = (snap.display_text or "") if (snap and hasattr(snap, "display_text")) else ""
+        if mode == "countdown":
+            display_text = countdown_text(st.countdown_target_unix, time.time())
 
         engine_demo = bool(getattr(st, "engine_demo", False))
         engine_demo_idx = int(getattr(st, "engine_demo_idx", 0) or 0)
@@ -111,7 +113,7 @@ class Renderer:
         scroll_alert = alert or (presentation is not None)
 
         now = time.monotonic()
-        key = (scroll_mode, scroll_text, scroll_alert, engine_demo_idx)
+        key = (scroll_mode, "" if scroll_mode == "countdown" else scroll_text, scroll_alert, engine_demo_idx)
         if key != self._last_scroll_key:
             self._last_scroll_key = key
             self._scroll_started_at = now

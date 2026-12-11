@@ -64,6 +64,7 @@ MODE_COLORS = {
     "message": (255, 255, 0),
     "bread": (255, 0, 0),
     "time_reminder": (255, 180, 0),
+    "countdown": (255, 0, 0),
 }
 
 TIME_REMINDER_COLOR = (255, 180, 0)

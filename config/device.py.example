@@ -39,6 +39,7 @@ BASE_MODE_DURATIONS_S = {
     "bus": 10,
     "excuse": 10,
     "message": 10,
+    "countdown": 10,
 }
 
 EMPTY_MESSAGE_DURATION_S = 0
